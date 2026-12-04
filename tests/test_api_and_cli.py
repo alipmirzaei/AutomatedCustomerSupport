@@ -1,7 +1,8 @@
-"""Tests for FastAPI endpoints and Typer CLI commands."""
+"""Tests for FastAPI endpoints, Web Showcase Panel, concurrency, and Typer CLI."""
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -14,7 +15,7 @@ from support_rag.retrieval import HybridRetriever
 from support_rag.service import SupportService
 
 
-def test_fastapi_endpoints(tmp_path: Path) -> None:
+def test_fastapi_endpoints_and_web_panel(tmp_path: Path) -> None:
     settings = get_settings(
         provider="mock",
         chroma_path=tmp_path / "chroma_api",
@@ -24,18 +25,59 @@ def test_fastapi_endpoints(tmp_path: Path) -> None:
     service = SupportService(settings=settings, retriever=HybridRetriever(settings))
     client = TestClient(create_app(service=service))
 
-    health = client.get("/health")
-    assert health.status_code == 200
-    assert health.json()["status"] == "ok"
-
-    ingest = client.post("/ingest", json={"reset": True})
-    assert ingest.status_code == 200
-    assert ingest.json()["chunks_indexed"] >= 10
-
+    # Auto-seeded on first request
     stats = client.get("/stats")
     assert stats.status_code == 200
     assert stats.json()["indexed_chunks"] >= 10
 
+    health = client.get("/health")
+    assert health.status_code == 200
+    assert health.json()["status"] == "ok"
+
+    # Web Showcase Panel & static assets
+    root = client.get("/")
+    assert root.status_code == 200
+    assert "LangGraph Execution Inspector" in root.text
+
+    css = client.get("/static/styles.css")
+    assert css.status_code == 200
+    assert "light-dark(" in css.text
+
+    js = client.get("/static/app.js")
+    assert js.status_code == 200
+    assert "innerHTML" not in js.text
+
+    # Browse and search /chunks
+    browse = client.get("/chunks")
+    assert browse.status_code == 200
+    assert browse.json()["mode"] == "browse"
+    assert browse.json()["total"] >= 10
+
+    search = client.get("/chunks", params={"q": "GPU 3080", "top_k": 3})
+    assert search.status_code == 200
+    assert search.json()["mode"] == "search"
+    assert len(search.json()["items"]) >= 1
+
+    # PII redaction preview does not mutate index
+    before_count = client.get("/stats").json()["indexed_chunks"]
+    preview = client.post(
+        "/ingest/preview",
+        json={"text": "ایمیل ali@example.com و موبایل 09123456789 و آی پی 10.0.0.1"},
+    )
+    assert preview.status_code == 200
+    p_body = preview.json()
+    assert "[EMAIL]" in p_body["redacted_text"]
+    assert "[PHONE]" in p_body["redacted_text"]
+    assert "[IP]" in p_body["redacted_text"]
+    assert p_body["redacted_count"] == 3
+    assert client.get("/stats").json()["indexed_chunks"] == before_count
+
+    # Evals endpoint
+    evals = client.get("/evals")
+    assert evals.status_code == 200
+    assert evals.json()["total_cases"] >= 10
+
+    # Chat observability fields
     chat = client.post(
         "/chat",
         json={"query": "How does hourly GPU billing work?", "thread_id": "api-t1"},
@@ -44,7 +86,44 @@ def test_fastapi_endpoints(tmp_path: Path) -> None:
     body = chat.json()
     assert body["intent"] == "support_rag"
     assert body["escalated"] is False
+    assert body["abstained"] is False
+    assert body["graph_path"] == [
+        "triage_and_rewrite",
+        "hybrid_retrieve",
+        "grade_documents",
+        "generate_answer",
+    ]
     assert body["citations"]
+
+
+def test_fastapi_concurrent_requests(tmp_path: Path) -> None:
+    settings = get_settings(
+        provider="mock",
+        chroma_path=tmp_path / "chroma_concurrent",
+        collection_name="concurrent_col",
+        data_path=Path("data/sample_support_kb.jsonl"),
+    )
+    service = SupportService(settings=settings, retriever=HybridRetriever(settings))
+    client = TestClient(create_app(service=service))
+
+    queries = [
+        "شرایط اجاره GPU 3080 چیست؟",
+        "How does hourly GPU billing work?",
+        "سلام",
+        "What is the price of Bitcoin?",
+        "تفاوت کارت گرافیک RTX و Tesla چیست؟",
+        "How do I download a folder from Ubuntu?",
+    ]
+
+    def _call(idx: int) -> int:
+        q = queries[idx % len(queries)]
+        res = client.post("/chat", json={"query": q, "thread_id": f"conc-{idx}"})
+        return res.status_code
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        statuses = list(pool.map(_call, range(12)))
+
+    assert all(code == 200 for code in statuses)
 
 
 def test_cli_stats_and_ask_smoke(tmp_path: Path, monkeypatch: object) -> None:

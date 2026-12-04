@@ -58,6 +58,8 @@ class SupportState(TypedDict):
     max_retries: int
     answer: str
     escalated: bool
+    abstained: bool
+    graph_path: list[str]
     citations: list[str]
 
 
@@ -139,6 +141,8 @@ def build_corrective_rag_graph(
             "retry_count": 0,
             "max_retries": settings.max_retries,
             "escalated": False,
+            "abstained": False,
+            "graph_path": ["triage_and_rewrite"],
             "retrieved_docs": [],
             "relevant_docs": [],
             "citations": [],
@@ -155,6 +159,8 @@ def build_corrective_rag_graph(
         return {
             "answer": answer,
             "escalated": False,
+            "abstained": False,
+            "graph_path": [*state.get("graph_path", []), "handle_greeting"],
             "citations": [],
             "messages": [AIMessage(content=answer)],
         }
@@ -162,7 +168,10 @@ def build_corrective_rag_graph(
     def hybrid_retrieve(state: SupportState) -> dict[str, Any]:
         query = state.get("rewritten_query") or state["user_query"]
         docs = retriever.retrieve(query, top_k=settings.top_k)
-        return {"retrieved_docs": docs}
+        return {
+            "retrieved_docs": docs,
+            "graph_path": [*state.get("graph_path", []), "hybrid_retrieve"],
+        }
 
     def grade_documents(state: SupportState) -> dict[str, Any]:
         query = state.get("rewritten_query") or state["user_query"]
@@ -190,7 +199,10 @@ def build_corrective_rag_graph(
             if is_rel:
                 graded_relevant.append(updated)
 
-        return {"relevant_docs": graded_relevant}
+        return {
+            "relevant_docs": graded_relevant,
+            "graph_path": [*state.get("graph_path", []), "grade_documents"],
+        }
 
     def rewrite_for_retry(state: SupportState) -> dict[str, Any]:
         original = state["user_query"]
@@ -208,6 +220,7 @@ def build_corrective_rag_graph(
         return {
             "rewritten_query": new_query,
             "retry_count": retry_num,
+            "graph_path": [*state.get("graph_path", []), "rewrite_for_retry"],
         }
 
     def generate_answer(state: SupportState) -> dict[str, Any]:
@@ -224,6 +237,7 @@ def build_corrective_rag_graph(
             f"Context:\n{context_str}\n\n"
             f"Question: {state['user_query']}"
         )
+        path = [*state.get("graph_path", []), "generate_answer"]
         try:
             answer = llm.generate(_ANSWER_SYSTEM, prompt)
         except Exception as exc:
@@ -235,6 +249,8 @@ def build_corrective_rag_graph(
             return {
                 "answer": answer,
                 "escalated": True,
+                "abstained": True,
+                "graph_path": path,
                 "citations": [],
                 "messages": [AIMessage(content=answer)],
             }
@@ -242,12 +258,15 @@ def build_corrective_rag_graph(
         return {
             "answer": answer,
             "escalated": False,
+            "abstained": False,
+            "graph_path": path,
             "citations": citations,
             "messages": [AIMessage(content=answer)],
         }
 
     def escalate_to_human(state: SupportState) -> dict[str, Any]:
         query = state["user_query"]
+        is_abstention = state.get("intent") != "escalate"
         if _is_persian(query):
             answer = (
                 "متأسفانه اطلاعات دقیق و مطمئنی برای پاسخ به این مورد در پایگاه دانش یافت نشد "
@@ -263,6 +282,8 @@ def build_corrective_rag_graph(
         return {
             "answer": answer,
             "escalated": True,
+            "abstained": is_abstention,
+            "graph_path": [*state.get("graph_path", []), "escalate_to_human"],
             "citations": [],
             "messages": [AIMessage(content=answer)],
         }

@@ -42,8 +42,10 @@ class ChatResponse(BaseModel):
     answer: str
     intent: IntentType
     escalated: bool = False
+    abstained: bool = False
     retry_count: int = 0
     rewritten_query: str = ""
+    graph_path: list[str] = Field(default_factory=list)
     citations: list[str] = Field(default_factory=list)
     retrieved_docs: list[RetrievedDoc] = Field(default_factory=list)
     latency_ms: float = 0.0

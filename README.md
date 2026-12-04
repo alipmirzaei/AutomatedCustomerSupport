@@ -78,16 +78,25 @@ cp .env.example .env
 
 ## Interfaces
 
-### FastAPI Server
+### FastAPI Server & Web Showcase Panel
 
 ```bash
 .venv/bin/support-rag serve --host 0.0.0.0 --port 8000
 ```
 
-Endpoints:
+Open `http://127.0.0.1:8000/` for the built-in **Web Showcase Panel** (auto-seeds `data/sample_support_kb.jsonl` on startup if ChromaDB is empty):
+- **Support Studio**: Bilingual Persian/English chat (`dir="auto"`) with prompt chips and a live **LangGraph Execution Inspector** (`intent`, `rewritten_query`, `retry_count`, `graph_path`, `latency_ms`, graded contexts).
+- **Knowledge Base & PII Guard**: Hybrid BM25 + ChromaDB chunk explorer (`GET /chunks`) and live PII redaction preview (`POST /ingest/preview`).
+- **Benchmarks & Graph**: Baseline 1-Shot RAG vs. LangGraph Corrective RAG comparison (`GET /evals`).
+
+API Endpoints:
+- `GET /` — Web Showcase Panel
 - `GET /health` — liveness check
 - `GET /stats` — provider, embedding backend, and indexed chunk counts
+- `GET /chunks` — browse indexed chunks or run hybrid search (`?q=...`)
 - `POST /ingest` — ingest `.jsonl` / `.json` / `.txt` data (`{"data_path": "...", "reset": true}`)
+- `POST /ingest/preview` — preview PII redaction without mutating ChromaDB
+- `GET /evals` — benchmark cases, category breakdown, and latest results
 - `POST /chat` — stateful Corrective RAG turn (`{"query": "...", "thread_id": "..."}`)
 
 ### Telegram Bot
@@ -95,6 +104,52 @@ Endpoints:
 ```bash
 export TELEGRAM_BOT_TOKEN="your_telegram_bot_token"
 .venv/bin/support-rag telegram
+```
+
+---
+
+## Sample Outputs & Live LangGraph Traces
+
+### 1. Live Gemini (`gemini-3.5-flash`) — Persian GPU Query
+
+```text
+$ .venv/bin/support-rag ask "شرایط اجاره GPU 3080 چیست؟" --provider gemini
+
+با سلام و احترام،
+
+شرایط اجاره و استفاده از کارت گرافیک RTX 3080 به شرح زیر است:
+
+* **عدم محاسبه ساعتی و عدم امکان خاموش/روشن:** این سرویس به صورت ابری ساعتی
+ارائه نمی‌شود و امکان خاموش و روشن کردن (مکث) سرور وجود ندارد .
+* **حداقل مدت اجاره:** حداقل زمان برای اجاره این سرویس ۳ روز است .
+* **نحوه پرداخت:** پرداخت هزینه اجاره به صورت کامل انجام می‌شود .
+
+intent=support_rag | retries=0 | citations=['kb_gpu_3080', 'kb_hourly_billing', 'kb_en_rtx3080'] | latency=67830.02ms
+```
+
+### 2. Offline (`mock`) — English Billing Query
+
+```text
+$ .venv/bin/support-rag ask "How does hourly GPU billing and stopped instance storage work?" --provider mock
+
+Hourly cloud GPU instances bill compute only while powered on, requiring at
+least 1 hour of initial account credit. Persistent disk storage is billed at
+4,000 IRR per 100 GB per hour even when the VM is powered off.
+
+intent=support_rag | retries=0 | citations=['kb_en_gpu_billing', 'kb_en_rtx3080'] | latency=8.65ms
+```
+
+### 3. Offline (`mock`) — Out-of-Scope Abstention & Escalation
+
+```text
+$ .venv/bin/support-rag ask "What is the current Bitcoin price and should I invest?" --provider mock
+
+I could not find verified information in our knowledge base to answer this
+reliably, or your request requires specialist review. I am escalating this to
+our human support team—please open a support ticket or reach out during
+business hours.
+
+intent=ESCALATED | retries=2 | citations=[] | latency=15.06ms
 ```
 
 ---
@@ -115,8 +170,8 @@ Observed offline (`--provider mock`, `local_tfidf` embeddings, `top_k=5`) result
 | :--- | ---: | ---: |
 | **Retrieval Recall@5** | 100.0% | 100.0% |
 | **Groundedness / Citation Rate** | 100.0% | 100.0% |
-| **Escalation / Abstention Accuracy** | 75.0% | 93.8% |
-| **Avg Latency (ms)** | 1.74 | 6.04 |
+| **Escalation / Abstention Accuracy** | 75.0% | 100.0% |
+| **Avg Latency (ms)** | 1.49 | 7.61 |
 
 > **Note:** `--provider mock` measures pipeline mechanics, routing, and hybrid retrieval deterministically without network calls. For live LLM quality evaluation, run `--provider gemini` or `--provider openai_compatible` with valid API credentials.
 

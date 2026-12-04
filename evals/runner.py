@@ -125,16 +125,21 @@ def _run_corrective_rag(
 
 def run_benchmark(
     provider: ProviderType = "mock",
+    model: str | None = None,
     benchmark_path: Path = Path("evals/benchmark.jsonl"),
     kb_path: Path = Path("data/sample_support_kb.jsonl"),
-) -> dict[str, dict[str, float]]:
+    save_path: Path | None = Path("evals/results/latest.json"),
+) -> dict[str, Any]:
     """Execute side-by-side comparison and print Rich summary table."""
-    settings = get_settings(
-        provider=provider,
-        chroma_path=Path(":memory:"),
-        collection_name="eval_kb",
-        data_path=kb_path,
-    )
+    overrides: dict[str, Any] = {
+        "provider": provider,
+        "chroma_path": Path(":memory:"),
+        "collection_name": "eval_kb",
+        "data_path": kb_path,
+    }
+    if model:
+        overrides["model"] = model
+    settings = get_settings(**overrides)
     retriever = HybridRetriever(settings)
     run_ingestion(settings=settings, data_path=kb_path, retriever=retriever, reset=True)
     llm = build_llm_client(settings)
@@ -172,7 +177,18 @@ def run_benchmark(
     )
     console.print(table)
 
-    return {"baseline": baseline_metrics, "corrective_rag": crag_metrics}
+    summary = {
+        "provider": provider,
+        "model": settings.model,
+        "total_cases": len(cases),
+        "baseline": baseline_metrics,
+        "corrective_rag": crag_metrics,
+    }
+    if save_path is not None:
+        save_path.parent.mkdir(parents=True, exist_ok=True)
+        save_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+
+    return summary
 
 
 def main() -> None:
@@ -182,10 +198,16 @@ def main() -> None:
         choices=["mock", "gemini", "openai_compatible", "ollama"],
         default="mock",
     )
+    parser.add_argument("--model", type=str, default=None)
     parser.add_argument("--benchmark", type=Path, default=Path("evals/benchmark.jsonl"))
     parser.add_argument("--kb", type=Path, default=Path("data/sample_support_kb.jsonl"))
     args = parser.parse_args()
-    run_benchmark(provider=args.provider, benchmark_path=args.benchmark, kb_path=args.kb)
+    run_benchmark(
+        provider=args.provider,
+        model=args.model,
+        benchmark_path=args.benchmark,
+        kb_path=args.kb,
+    )
 
 
 if __name__ == "__main__":

@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      try {
+        var saved = localStorage.getItem("color-scheme");
+        if (saved === "light" || saved === "dark") {
+          document.querySelector('meta[name="color-scheme"]').content = saved;
+        }
+      } catch (e) {}
+    </script>
+    <title>Support RAG — LangGraph Corrective RAG Studio</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">CR</span>
+          <div>
+            <h1 class="brand-title">Automated Customer Support</h1>
+            <p class="brand-sub">LangGraph Corrective RAG · Hybrid BM25 + ChromaDB</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <span id="runtimePill" class="pill pill-neutral" aria-live="polite">loading...</span>
+          <button id="openSettingsBtn" type="button" class="btn btn-secondary">Settings</button>
+          <button id="themeToggleBtn" type="button" class="btn btn-secondary" aria-label="Toggle color scheme">
+            Theme
+          </button>
+        </div>
+      </div>
+
+      <nav class="tabs-bar" role="tablist" aria-label="Workspace views">
+        <button
+          id="tab-studio"
+          class="tab-btn"
+          type="button"
+          role="tab"
+          aria-selected="true"
+          aria-controls="panel-studio"
+          tabindex="0"
+        >
+          Support Studio
+        </button>
+        <button
+          id="tab-kb"
+          class="tab-btn"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-kb"
+          tabindex="-1"
+        >
+          Knowledge Base &amp; PII Guard
+        </button>
+        <button
+          id="tab-evals"
+          class="tab-btn"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-evals"
+          tabindex="-1"
+        >
+          Benchmarks &amp; Graph
+        </button>
+      </nav>
+    </header>
+
+    <main class="container">
+      <!-- Tab 1: Support Studio -->
+      <section
+        id="panel-studio"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="tab-studio"
+      >
+        <div class="studio-grid">
+          <div class="card chat-card">
+            <div class="card-header">
+              <h2>Bilingual Support Chat</h2>
+              <button id="newThreadBtn" type="button" class="btn btn-ghost">New Thread</button>
+            </div>
+
+            <div class="chips-row" aria-label="Showcase prompts">
+              <button
+                type="button"
+                class="chip"
+                data-prompt="شرایط اجاره GPU 3080 چیست؟"
+              >
+                FA: GPU 3080 Rental
+              </button>
+              <button
+                type="button"
+                class="chip"
+                data-prompt="How does hourly GPU billing and stopped instance storage work?"
+              >
+                EN: Hourly GPU Billing
+              </button>
+              <button
+                type="button"
+                class="chip"
+                data-prompt="من شکایت دارم و می‌خواهم با اپراتور انسانی یا مدیر صحبت کنم"
+              >
+                FA: Human Escalation
+              </button>
+              <button
+                type="button"
+                class="chip"
+                data-prompt="What is the current Bitcoin price and should I invest?"
+              >
+                EN: Out-of-Scope Abstention
+              </button>
+            </div>
+
+            <div id="chatLog" class="chat-log" aria-live="polite">
+              <div class="msg msg-assistant" dir="auto">
+                Ask a Persian or English support question, or click a showcase chip above to inspect the LangGraph Corrective RAG trace.
+              </div>
+            </div>
+
+            <form id="chatForm" class="chat-form">
+              <label for="chatInput" class="sr-only">Support message</label>
+              <input
+                id="chatInput"
+                type="text"
+                dir="auto"
+                placeholder="Ask in Persian or English..."
+                autocomplete="off"
+                required
+              />
+              <button id="sendBtn" type="submit" class="btn btn-primary">Send</button>
+            </form>
+          </div>
+
+          <aside class="card inspector-card" aria-label="LangGraph Execution Inspector">
+            <div class="card-header">
+              <h2>LangGraph Execution Inspector</h2>
+              <span id="latencyBadge" class="pill pill-neutral">—</span>
+            </div>
+
+            <dl class="meta-grid">
+              <div>
+                <dt>Intent</dt>
+                <dd id="inspIntent">—</dd>
+              </div>
+              <div>
+                <dt>Retries</dt>
+                <dd id="inspRetries">—</dd>
+              </div>
+              <div>
+                <dt>Outcome</dt>
+                <dd id="inspOutcome">—</dd>
+              </div>
+              <div>
+                <dt>Citations</dt>
+                <dd id="inspCitations">—</dd>
+              </div>
+            </dl>
+
+            <div class="inspector-section">
+              <h3>Rewritten Search Query</h3>
+              <p id="inspRewritten" class="code-box" dir="auto">—</p>
+            </div>
+
+            <div class="inspector-section">
+              <h3>Graph Execution Path</h3>
+              <div id="inspPath" class="path-pills">
+                <span class="pill pill-neutral">Waiting for query</span>
+              </div>
+            </div>
+
+            <div class="inspector-section">
+              <h3>Retrieved &amp; Graded Contexts</h3>
+              <div id="inspDocs" class="docs-list">
+                <p class="muted">No contexts retrieved yet.</p>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- Tab 2: Knowledge Base & PII Guard -->
+      <section
+        id="panel-kb"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="tab-kb"
+        hidden="until-found"
+      >
+        <div class="stack">
+          <div class="card">
+            <div class="card-header">
+              <h2>Knowledge Base Explorer (Hybrid BM25 + ChromaDB)</h2>
+              <span id="kbTotalBadge" class="pill pill-neutral">0 chunks</span>
+            </div>
+
+            <form id="kbSearchForm" class="search-row">
+              <label for="kbSearchInput" class="sr-only">Search knowledge base</label>
+              <input
+                id="kbSearchInput"
+                type="search"
+                dir="auto"
+                placeholder="Search chunks (Persian or English) or leave empty to browse all..."
+              />
+              <button type="submit" class="btn btn-primary">Search</button>
+              <button id="kbResetBtn" type="button" class="btn btn-secondary">Show All</button>
+            </form>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Doc ID</th>
+                    <th>Category</th>
+                    <th>Source</th>
+                    <th>RRF / Scores</th>
+                    <th>Preview</th>
+                  </tr>
+                </thead>
+                <tbody id="kbTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <details class="card pii-card">
+            <summary class="pii-summary">PII Redaction Preview (Live Ingestion Guard)</summary>
+            <div class="pii-body">
+              <p class="muted">
+                Test email, IPv4, Iranian phone number, and national ID redaction before indexing. Does not mutate ChromaDB.
+              </p>
+              <form id="piiForm" class="stack-sm">
+                <label for="piiInput" class="sr-only">Raw text to redact</label>
+                <textarea id="piiInput" rows="3" dir="auto">کاربر (10:15): سلام ایمیل من ali.test@example.com و شماره 09123456789 و آی پی 192.168.1.44 و کد ملی 1234567890 است. سرور GPU وصل نمیشه.</textarea>
+                <div>
+                  <button type="submit" class="btn btn-primary">Preview Redaction</button>
+                </div>
+              </form>
+              <div id="piiOutputBox" class="code-box" dir="auto" hidden></div>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <!-- Tab 3: Benchmarks & Graph -->
+      <section
+        id="panel-evals"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="tab-evals"
+        hidden="until-found"
+      >
+        <div class="stack">
+          <div class="card">
+            <div class="card-header">
+              <h2>Baseline 1-Shot RAG vs. LangGraph Corrective RAG</h2>
+              <span id="evalsBadge" class="pill pill-neutral">Loading...</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Metric</th>
+                    <th>Baseline 1-Shot RAG</th>
+                    <th>LangGraph Corrective RAG</th>
+                  </tr>
+                </thead>
+                <tbody id="evalsMetricsBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <h3>Benchmark Breakdown</h3>
+              <div id="evalsBreakdown" class="stack-sm muted">Loading...</div>
+            </div>
+            <div class="card">
+              <h3>Corrective RAG Architecture</h3>
+              <ul class="arch-list">
+                <li><strong>triage_and_rewrite</strong>: Classifies <code>greeting</code>, <code>support_rag</code>, or <code>escalate</code> and resolves follow-ups.</li>
+                <li><strong>hybrid_retrieve</strong>: Runs Okapi BM25 + ChromaDB dense search fused via Reciprocal Rank Fusion (RRF).</li>
+                <li><strong>grade_documents</strong>: Grades retrieved chunks for relevance with deterministic lexical fallback.</li>
+                <li><strong>rewrite_for_retry</strong>: Bounded retry loop when retrieved chunks fail relevance grading.</li>
+                <li><strong>escalate_to_human</strong>: Polite bilingual abstention with zero fabricated citations.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Chunk Details Dialog -->
+    <dialog id="chunkDialog" closedby="any" aria-labelledby="chunkDialogTitle">
+      <form method="dialog" class="dialog-inner">
+        <div class="dialog-header">
+          <h2 id="chunkDialogTitle">Chunk Detail</h2>
+          <button type="submit" class="btn btn-ghost" aria-label="Close dialog">Close</button>
+        </div>
+        <div id="chunkDialogMeta" class="muted"></div>
+        <pre id="chunkDialogContent" class="dialog-pre" dir="auto"></pre>
+      </form>
+    </dialog>
+
+    <!-- Settings Dialog -->
+    <dialog id="settingsDialog" closedby="any" aria-labelledby="settingsDialogTitle">
+      <form id="settingsForm" method="dialog" class="dialog-inner">
+        <div class="dialog-header">
+          <h2 id="settingsDialogTitle">Session Model Settings</h2>
+          <button type="button" id="closeSettingsBtn" class="btn btn-ghost">Close</button>
+        </div>
+        <p class="muted">
+          Overrides apply to your current browser session only. API keys are kept in memory and never stored in localStorage.
+        </p>
+
+        <label class="field">
+          <span>Provider</span>
+          <select id="settingProvider">
+            <option value="">Server Default</option>
+            <option value="mock">mock (Offline)</option>
+            <option value="gemini">gemini</option>
+            <option value="openai_compatible">openai_compatible</option>
+            <option value="ollama">ollama</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Model Preset</span>
+          <select id="settingModel">
+            <option value="">Server Default</option>
+            <option value="gemini-3.5-flash">gemini-3.5-flash</option>
+            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+            <option value="gemini-3.7-flash">gemini-3.7-flash</option>
+            <option value="openai/gpt-4o-mini">openai/gpt-4o-mini</option>
+            <option value="llama3.2">llama3.2 (ollama)</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Session API Key (optional)</span>
+          <input id="settingApiKey" type="password" placeholder="AIza... or ghp_..." autocomplete="off" />
+        </label>
+
+        <div class="dialog-footer">
+          <button type="button" id="resetSettingsBtn" class="btn btn-secondary">Reset to Server Default</button>
+          <button type="submit" class="btn btn-primary">Apply</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script src="/static/app.js" defer></script>
+  </body>
+</html>

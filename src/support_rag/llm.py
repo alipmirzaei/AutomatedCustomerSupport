@@ -115,6 +115,15 @@ class MockLLMClient:
             "my",
             "do",
             "does",
+            "and",
+            "or",
+            "should",
+            "about",
+            "with",
+            "this",
+            "that",
+            "it",
+            "i",
         }
         meaningful_q = q_tokens - stopwords
         overlap = meaningful_q & d_tokens

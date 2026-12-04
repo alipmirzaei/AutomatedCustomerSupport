@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
+import threading
 from collections import Counter
 from pathlib import Path
 from typing import Any, Protocol
@@ -253,6 +254,7 @@ class HybridRetriever:
     """Hybrid BM25 + ChromaDB dense vector retriever fused via Reciprocal Rank Fusion (RRF)."""
 
     def __init__(self, settings: Settings, embedder: Embedder | None = None) -> None:
+        self._lock = threading.RLock()
         self._settings = settings
         self._embedder = embedder or build_embedder(settings)
         self._bm25 = BM25Index()
@@ -272,139 +274,158 @@ class HybridRetriever:
 
     @property
     def collection_count(self) -> int:
-        return int(self._collection.count())
+        with self._lock:
+            return int(self._collection.count())
 
     @property
     def bm25_count(self) -> int:
-        return len(self._bm25)
+        with self._lock:
+            return len(self._bm25)
 
     def sync_bm25_from_store(self) -> int:
         """Hydrate in-memory BM25 index from persisted ChromaDB collection."""
-        count = self.collection_count
-        if count == 0:
-            self._bm25.clear()
+        with self._lock:
+            count = self.collection_count
+            if count == 0:
+                self._bm25.clear()
+                self._docs_by_id.clear()
+                return 0
+
+            data = self._collection.get(include=["documents", "metadatas"])
+            ids: list[str] = data.get("ids") or []
+            docs: list[str] = data.get("documents") or []
+            metas: list[dict[str, Any]] = data.get("metadatas") or [{} for _ in ids]
+
             self._docs_by_id.clear()
-            return 0
-
-        data = self._collection.get(include=["documents", "metadatas"])
-        ids: list[str] = data.get("ids") or []
-        docs: list[str] = data.get("documents") or []
-        metas: list[dict[str, Any]] = data.get("metadatas") or [{} for _ in ids]
-
-        self._docs_by_id.clear()
-        bm25_input: list[tuple[str, str]] = []
-        for doc_id, content, meta in zip(ids, docs, metas, strict=False):
-            meta_dict = dict(meta or {})
-            self._docs_by_id[doc_id] = {
-                "content": content,
-                "category": str(meta_dict.get("category", "general")),
-                "source": str(meta_dict.get("source", "kb")),
-            }
-            bm25_input.append((doc_id, content))
-
-        self._bm25.add_documents(bm25_input)
-        return len(bm25_input)
-
-    def index_chunks(self, chunks: list[DocumentChunk], reset: bool = False) -> int:
-        """Upsert DocumentChunks into ChromaDB and rebuild BM25 index."""
-        if reset:
-            self._client.delete_collection(name=self._settings.collection_name)
-            self._collection = self._client.get_or_create_collection(
-                name=self._settings.collection_name,
-                metadata={
-                    "hnsw:space": "cosine",
-                    "embedding_backend": self._settings.embedding_backend,
-                },
-            )
-            self._docs_by_id.clear()
-
-        if not chunks:
-            return 0
-
-        batch_size = 500
-        for start in range(0, len(chunks), batch_size):
-            batch = chunks[start : start + batch_size]
-            ids = [c.doc_id for c in batch]
-            texts = [c.content for c in batch]
-            embeddings = self._embedder.embed_documents(texts)
-            metadatas: list[dict[str, str | int | float]] = [
-                {
-                    "category": c.category,
-                    "language": c.language,
-                    "source": c.source,
-                    **c.metadata,
-                }
-                for c in batch
-            ]
-            self._collection.upsert(
-                ids=ids,
-                documents=texts,
-                embeddings=embeddings,
-                metadatas=metadatas,
-            )
-
-        return self.sync_bm25_from_store()
-
-    def retrieve(self, query: str, top_k: int | None = None) -> list[RetrievedDoc]:
-        """Run BM25 + Dense Chroma retrieval and fuse with Reciprocal Rank Fusion (RRF)."""
-        k = top_k or self._settings.top_k
-        if self.collection_count == 0:
-            return []
-
-        candidate_k = min(max(k * 3, 10), self.collection_count)
-        bm25_hits = self._bm25.search(query, top_k=candidate_k)
-
-        query_embedding = self._embedder.embed_query(query)
-        chroma_res = self._collection.query(
-            query_embeddings=[query_embedding],
-            n_results=candidate_k,
-            include=["documents", "metadatas", "distances"],
-        )
-
-        dense_ids: list[str] = (chroma_res.get("ids") or [[]])[0]
-        dense_docs: list[str] = (chroma_res.get("documents") or [[]])[0]
-        dense_metas: list[dict[str, Any]] = (chroma_res.get("metadatas") or [[]])[0]
-        dense_dists: list[float] = (chroma_res.get("distances") or [[]])[0]
-
-        dense_scores: dict[str, float] = {}
-        for doc_id, doc_text, meta, dist in zip(
-            dense_ids, dense_docs, dense_metas, dense_dists, strict=False
-        ):
-            # Convert cosine distance [0..2] into similarity [0..1]
-            sim = max(0.0, 1.0 - float(dist))
-            dense_scores[doc_id] = sim
-            if doc_id not in self._docs_by_id:
+            bm25_input: list[tuple[str, str]] = []
+            for doc_id, content, meta in zip(ids, docs, metas, strict=False):
+                meta_dict = dict(meta or {})
                 self._docs_by_id[doc_id] = {
-                    "content": doc_text,
-                    "category": str((meta or {}).get("category", "general")),
-                    "source": str((meta or {}).get("source", "kb")),
+                    "content": content,
+                    "category": str(meta_dict.get("category", "general")),
+                    "source": str(meta_dict.get("source", "kb")),
                 }
+                bm25_input.append((doc_id, content))
 
-        bm25_scores = dict(bm25_hits)
-        rrf_k = self._settings.rrf_k
-        rrf_scores: dict[str, float] = {}
+            self._bm25.add_documents(bm25_input)
+            return len(bm25_input)
 
-        for rank, (doc_id, _) in enumerate(bm25_hits, start=1):
-            rrf_scores[doc_id] = rrf_scores.get(doc_id, 0.0) + 1.0 / (rrf_k + rank)
-
-        for rank, doc_id in enumerate(dense_ids, start=1):
-            rrf_scores[doc_id] = rrf_scores.get(doc_id, 0.0) + 1.0 / (rrf_k + rank)
-
-        ranked = sorted(rrf_scores.items(), key=lambda item: item[1], reverse=True)[:k]
-        results: list[RetrievedDoc] = []
-        for doc_id, rrf_score in ranked:
-            info = self._docs_by_id.get(doc_id)
-            if not info:
-                continue
-            results.append(
+    def list_chunks(self, limit: int = 100, offset: int = 0) -> list[RetrievedDoc]:
+        """Return indexed chunks for browsing without a search query."""
+        with self._lock:
+            items = list(self._docs_by_id.items())[offset : offset + limit]
+            return [
                 RetrievedDoc(
                     doc_id=doc_id,
                     content=info["content"],
                     category=info["category"],
                     source=info["source"],
-                    bm25_score=round(bm25_scores.get(doc_id, 0.0), 4),
-                    dense_score=round(dense_scores.get(doc_id, 0.0), 4),
-                    rrf_score=round(rrf_score, 6),
                 )
+                for doc_id, info in items
+            ]
+
+    def index_chunks(self, chunks: list[DocumentChunk], reset: bool = False) -> int:
+        """Upsert DocumentChunks into ChromaDB and rebuild BM25 index."""
+        with self._lock:
+            if reset:
+                self._client.delete_collection(name=self._settings.collection_name)
+                self._collection = self._client.get_or_create_collection(
+                    name=self._settings.collection_name,
+                    metadata={
+                        "hnsw:space": "cosine",
+                        "embedding_backend": self._settings.embedding_backend,
+                    },
+                )
+                self._docs_by_id.clear()
+
+            if not chunks:
+                return 0
+
+            batch_size = 500
+            for start in range(0, len(chunks), batch_size):
+                batch = chunks[start : start + batch_size]
+                ids = [c.doc_id for c in batch]
+                texts = [c.content for c in batch]
+                embeddings = self._embedder.embed_documents(texts)
+                metadatas: list[dict[str, str | int | float]] = [
+                    {
+                        "category": c.category,
+                        "language": c.language,
+                        "source": c.source,
+                        **c.metadata,
+                    }
+                    for c in batch
+                ]
+                self._collection.upsert(
+                    ids=ids,
+                    documents=texts,
+                    embeddings=embeddings,
+                    metadatas=metadatas,
+                )
+
+            return self.sync_bm25_from_store()
+
+    def retrieve(self, query: str, top_k: int | None = None) -> list[RetrievedDoc]:
+        """Run BM25 + Dense Chroma retrieval and fuse with Reciprocal Rank Fusion (RRF)."""
+        with self._lock:
+            k = top_k or self._settings.top_k
+            if self.collection_count == 0:
+                return []
+
+            candidate_k = min(max(k * 3, 10), self.collection_count)
+            bm25_hits = self._bm25.search(query, top_k=candidate_k)
+
+            query_embedding = self._embedder.embed_query(query)
+            chroma_res = self._collection.query(
+                query_embeddings=[query_embedding],
+                n_results=candidate_k,
+                include=["documents", "metadatas", "distances"],
             )
-        return results
+
+            dense_ids: list[str] = (chroma_res.get("ids") or [[]])[0]
+            dense_docs: list[str] = (chroma_res.get("documents") or [[]])[0]
+            dense_metas: list[dict[str, Any]] = (chroma_res.get("metadatas") or [[]])[0]
+            dense_dists: list[float] = (chroma_res.get("distances") or [[]])[0]
+
+            dense_scores: dict[str, float] = {}
+            for doc_id, doc_text, meta, dist in zip(
+                dense_ids, dense_docs, dense_metas, dense_dists, strict=False
+            ):
+                # Convert cosine distance [0..2] into similarity [0..1]
+                sim = max(0.0, 1.0 - float(dist))
+                dense_scores[doc_id] = sim
+                if doc_id not in self._docs_by_id:
+                    self._docs_by_id[doc_id] = {
+                        "content": doc_text,
+                        "category": str((meta or {}).get("category", "general")),
+                        "source": str((meta or {}).get("source", "kb")),
+                    }
+
+            bm25_scores = dict(bm25_hits)
+            rrf_k = self._settings.rrf_k
+            rrf_scores: dict[str, float] = {}
+
+            for rank, (doc_id, _) in enumerate(bm25_hits, start=1):
+                rrf_scores[doc_id] = rrf_scores.get(doc_id, 0.0) + 1.0 / (rrf_k + rank)
+
+            for rank, doc_id in enumerate(dense_ids, start=1):
+                rrf_scores[doc_id] = rrf_scores.get(doc_id, 0.0) + 1.0 / (rrf_k + rank)
+
+            ranked = sorted(rrf_scores.items(), key=lambda item: item[1], reverse=True)[:k]
+            results: list[RetrievedDoc] = []
+            for doc_id, rrf_score in ranked:
+                info = self._docs_by_id.get(doc_id)
+                if not info:
+                    continue
+                results.append(
+                    RetrievedDoc(
+                        doc_id=doc_id,
+                        content=info["content"],
+                        category=info["category"],
+                        source=info["source"],
+                        bm25_score=round(bm25_scores.get(doc_id, 0.0), 4),
+                        dense_score=round(dense_scores.get(doc_id, 0.0), 4),
+                        rrf_score=round(rrf_score, 6),
+                    )
+                )
+            return results
