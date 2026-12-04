@@ -168,21 +168,31 @@ class MockLLMClient:
 
 
 class GeminiLLMClient:
-    """Google Gemini client using the official `google-genai` SDK."""
+    """Google Gemini client using the official `google-genai` SDK (lazy-initialized)."""
 
     def __init__(self, settings: Settings) -> None:
-        from google import genai
-        from google.genai import types
-
-        if not settings.gemini_api_key:
-            raise ValueError("GEMINI_API_KEY or GOOGLE_API_KEY is required for provider='gemini'.")
-        self._client = genai.Client(api_key=settings.gemini_api_key)
-        self._types = types
+        self._api_key = settings.gemini_api_key
+        self._client: Any = None
+        self._types: Any = None
         self._model = settings.model
         self._temperature = settings.temperature
         self._max_tokens = settings.max_tokens
 
+    def ensure_configured(self) -> None:
+        if not self._api_key:
+            raise ValueError(
+                "GEMINI_API_KEY or GOOGLE_API_KEY is required for provider='gemini'. "
+                "Set it in .env or provide a session key in Settings."
+            )
+        if self._client is None:
+            from google import genai
+            from google.genai import types
+
+            self._client = genai.Client(api_key=self._api_key)
+            self._types = types
+
     def generate(self, system_prompt: str, user_prompt: str) -> str:
+        self.ensure_configured()
         response = self._client.models.generate_content(
             model=self._model,
             contents=user_prompt,
@@ -196,25 +206,34 @@ class GeminiLLMClient:
 
 
 class OpenAICompatibleLLMClient:
-    """OpenAI-compatible client (GitHub Models, OpenRouter, or OpenAI)."""
+    """OpenAI-compatible client (GitHub Models, OpenRouter, or OpenAI, lazy-initialized)."""
 
     def __init__(self, settings: Settings) -> None:
-        from openai import OpenAI
-
-        if not settings.openai_api_key:
-            raise ValueError(
-                "GITHUB_TOKEN or OPENAI_API_KEY is required for provider='openai_compatible'."
-            )
-        self._client = OpenAI(
-            api_key=settings.openai_api_key,
-            base_url=settings.openai_base_url,
-            timeout=settings.request_timeout_s,
-        )
+        self._api_key = settings.openai_api_key
+        self._base_url = settings.openai_base_url
+        self._timeout = settings.request_timeout_s
+        self._client: Any = None
         self._model = settings.model
         self._temperature = settings.temperature
         self._max_tokens = settings.max_tokens
 
+    def ensure_configured(self) -> None:
+        if not self._api_key:
+            raise ValueError(
+                "GITHUB_TOKEN or OPENAI_API_KEY is required for provider='openai_compatible'. "
+                "Set it in .env or provide a session key in Settings."
+            )
+        if self._client is None:
+            from openai import OpenAI
+
+            self._client = OpenAI(
+                api_key=self._api_key,
+                base_url=self._base_url,
+                timeout=self._timeout,
+            )
+
     def generate(self, system_prompt: str, user_prompt: str) -> str:
+        self.ensure_configured()
         response = self._client.chat.completions.create(
             model=self._model,
             messages=[

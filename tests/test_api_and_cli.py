@@ -126,6 +126,34 @@ def test_fastapi_concurrent_requests(tmp_path: Path) -> None:
     assert all(code == 200 for code in statuses)
 
 
+def test_fastapi_starts_without_gemini_api_key(tmp_path: Path, monkeypatch: object) -> None:
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)  # type: ignore[attr-defined]
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)  # type: ignore[attr-defined]
+    monkeypatch.delenv("SUPPORT_RAG_GEMINI_API_KEY", raising=False)  # type: ignore[attr-defined]
+
+    settings = get_settings(
+        provider="gemini",
+        gemini_api_key=None,
+        chroma_path=tmp_path / "chroma_nokey",
+        collection_name="nokey_col",
+        data_path=Path("data/sample_support_kb.jsonl"),
+    )
+    service = SupportService(settings=settings, retriever=HybridRetriever(settings))
+    client = TestClient(create_app(service=service))
+
+    assert client.get("/").status_code == 200
+    health = client.get("/health")
+    assert health.status_code == 200
+    assert health.json()["api_key_configured"] is False
+    assert client.get("/chunks").status_code == 200
+    assert client.post("/ingest/preview", json={"text": "test@example.com"}).status_code == 200
+    assert client.get("/evals").status_code == 200
+
+    chat_res = client.post("/chat", json={"query": "شرایط اجاره GPU 3080 چیست؟"})
+    assert chat_res.status_code == 400
+    assert "GEMINI_API_KEY" in chat_res.json()["detail"]
+
+
 def test_cli_stats_and_ask_smoke(tmp_path: Path, monkeypatch: object) -> None:
     monkeypatch.setenv("SUPPORT_RAG_PROVIDER", "mock")  # type: ignore[attr-defined]
     monkeypatch.setenv("SUPPORT_RAG_CHROMA_PATH", str(tmp_path / "chroma_cli"))  # type: ignore[attr-defined]

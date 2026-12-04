@@ -109,8 +109,21 @@ def create_app(service: SupportService | None = None) -> FastAPI:
         return FileResponse(index_path)
 
     @app.get("/health")
-    def health() -> dict[str, Any]:
-        return {"status": "ok", "service": "support-rag", "version": "0.2.0"}
+    def health(svc: SupportService = Depends(_get_service)) -> dict[str, Any]:  # noqa: B008
+        cfg = svc.settings
+        if cfg.provider == "gemini":
+            key_ok = bool(cfg.gemini_api_key)
+        elif cfg.provider == "openai_compatible":
+            key_ok = bool(cfg.openai_api_key)
+        else:
+            key_ok = True
+        return {
+            "status": "ok",
+            "service": "support-rag",
+            "version": "0.2.0",
+            "provider": cfg.provider,
+            "api_key_configured": key_ok,
+        }
 
     @app.get("/stats", response_model=SystemStats)
     def stats(svc: SupportService = Depends(_get_service)) -> SystemStats:  # noqa: B008

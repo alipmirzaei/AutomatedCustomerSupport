@@ -44,9 +44,9 @@ class SupportService:
         provider: ProviderType | None = None,
         model: str | None = None,
         api_key: str | None = None,
-    ) -> Any:
+    ) -> tuple[Any, LLMClient]:
         if provider is None and model is None and api_key is None:
-            return self.graph
+            return self.graph, self.llm
 
         updates: dict[str, Any] = {}
         if provider is not None:
@@ -62,12 +62,13 @@ class SupportService:
 
         override_settings = self.settings.model_copy(update=updates)
         override_llm = build_llm_client(override_settings)
-        return build_corrective_rag_graph(
+        override_graph = build_corrective_rag_graph(
             settings=override_settings,
             retriever=self.retriever,
             llm=override_llm,
             checkpointer=self.checkpointer,
         )
+        return override_graph, override_llm
 
     def ingest(self, data_path: Path | None = None, reset: bool = False) -> IngestStats:
         """Ingest documents from JSONL/JSON/TXT into ChromaDB and BM25."""
@@ -90,7 +91,12 @@ class SupportService:
         """Execute a single conversational turn through the Corrective RAG graph."""
         with self._lock:
             start = time.perf_counter()
-            active_graph = self._resolve_graph(provider=provider, model=model, api_key=api_key)
+            active_graph, active_llm = self._resolve_graph(
+                provider=provider, model=model, api_key=api_key
+            )
+            ensure_fn = getattr(active_llm, "ensure_configured", None)
+            if callable(ensure_fn):
+                ensure_fn()
             config = {"configurable": {"thread_id": thread_id}}
             initial_state = {
                 "messages": [HumanMessage(content=query)],
