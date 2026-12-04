@@ -118,3 +118,43 @@ def test_multiturn_memory_saver_persists_thread_history(tmp_path: Path) -> None:
     messages = state.values.get("messages", [])
     # 2 user turns + 2 assistant turns = 4 messages persisted in checkpointer
     assert len(messages) == 4
+
+
+class ErroringGraderLLM:
+    """Mock LLM that raises rate-limit errors during triage/grade/rewrite."""
+
+    def generate(self, system_prompt: str, user_prompt: str) -> str:
+        raise RuntimeError("429 RESOURCE_EXHAUSTED {'error': {'code': 429}}")
+
+
+def test_bitcoin_query_escalates_when_llm_grader_errors(tmp_path: Path) -> None:
+    svc = _make_service(tmp_path, llm=ErroringGraderLLM(), max_retries=2)
+    res = svc.ask("What is the current Bitcoin price and should I invest?", thread_id="t-btc")
+    assert res.retry_count == 2
+    assert res.escalated is True
+    assert res.abstained is True
+    assert res.citations == []
+    assert "rewrite_for_retry" in res.graph_path
+    assert res.graph_path[-1] == "escalate_to_human"
+
+
+class AnswerErrorLLM:
+    """Mock LLM that passes grading but fails during final answer generation."""
+
+    def generate(self, system_prompt: str, user_prompt: str) -> str:
+        sys_lower = system_prompt.lower()
+        if "triage" in sys_lower:
+            return json.dumps({"intent": "support_rag", "rewritten_query": "RTX 3080"})
+        if "grade" in sys_lower:
+            return json.dumps({"relevant": True, "reason": "match"})
+        raise RuntimeError("429 RESOURCE_EXHAUSTED {'error': {'code': 429}}")
+
+
+def test_generate_answer_error_does_not_leak_raw_exception(tmp_path: Path) -> None:
+    svc = _make_service(tmp_path, llm=AnswerErrorLLM(), max_retries=1)
+    res = svc.ask("Can I rent an RTX 3080?", thread_id="t-ans-err")
+    assert res.escalated is True
+    assert res.abstained is True
+    assert "RESOURCE_EXHAUSTED" not in res.answer
+    assert "{" not in res.answer
+    assert "temporarily unavailable" in res.answer

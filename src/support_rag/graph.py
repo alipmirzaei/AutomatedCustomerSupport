@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import Annotated, Any, Literal, TypedDict
 
@@ -82,14 +83,69 @@ def _extract_json_object(raw: str) -> dict[str, Any] | None:
             return None
 
 
+logger = logging.getLogger(__name__)
+
+_FALLBACK_STOPWORDS = {
+    "what",
+    "is",
+    "are",
+    "the",
+    "a",
+    "an",
+    "and",
+    "or",
+    "should",
+    "how",
+    "can",
+    "do",
+    "does",
+    "to",
+    "for",
+    "of",
+    "in",
+    "on",
+    "with",
+    "about",
+    "this",
+    "that",
+    "it",
+    "my",
+    "i",
+    "سلام",
+    "لطفا",
+    "چگونه",
+    "چطور",
+    "آیا",
+    "است",
+    "هست",
+    "را",
+    "به",
+    "از",
+    "در",
+    "با",
+    "من",
+    "ما",
+    "شما",
+    "این",
+    "آن",
+}
+
+
 def _lexical_relevance_fallback(query: str, doc: RetrievedDoc, min_score: float) -> bool:
     """Deterministic fallback grader when LLM grading fails or is unavailable."""
-    q_tokens = set(tokenize_bilingual(query))
+    q_tokens = {
+        t for t in tokenize_bilingual(query) if len(t) >= 2 and t not in _FALLBACK_STOPWORDS
+    }
     d_tokens = set(tokenize_bilingual(doc.content))
     if not q_tokens:
         return False
-    overlap = len(q_tokens & d_tokens) / max(len(q_tokens), 1)
-    return overlap >= 0.25 or doc.dense_score >= min_score and overlap > 0.0
+    matched = q_tokens & d_tokens
+    if not matched:
+        return False
+    coverage = len(matched) / len(q_tokens)
+    if len(q_tokens) <= 2:
+        return len(matched) >= 1 and doc.dense_score >= min_score
+    return len(matched) >= 2 and coverage >= 0.30
 
 
 def _format_history(messages: list[BaseMessage], max_turns: int = 6) -> str:
@@ -241,10 +297,11 @@ def build_corrective_rag_graph(
         try:
             answer = llm.generate(_ANSWER_SYSTEM, prompt)
         except Exception as exc:
+            logger.warning("LLM answer generation failed: %s", exc)
             answer = (
-                "در حال حاضر امکان تولید پاسخ وجود ندارد. لطفاً با پشتیبانی انسانی تماس بگیرید."
+                "در حال حاضر امکان تولید پاسخ وجود ندارد. لطفاً کمی بعد دوباره تلاش کنید یا با پشتیبانی انسانی تماس بگیرید."
                 if _is_persian(state["user_query"])
-                else f"Unable to generate a response right now ({exc}). Please contact human support."
+                else "The support model is temporarily unavailable or rate-limited. Please try again shortly or contact human support."
             )
             return {
                 "answer": answer,
