@@ -1,0 +1,30 @@
+# Python & virtual environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Vector stores & local runtime artifacts
+chroma_db/
+chroma_db*/
+*.sqlite3
+*.db
+
+# Generated outputs & logs
+*.log
+evals/results/
+evals/latest_report.json
+output_result.json
+anonymized_chat_pairs*.xlsx

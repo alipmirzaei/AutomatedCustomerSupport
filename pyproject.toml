@@ -1,0 +1,80 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "support-rag"
+version = "0.2.0"
+description = "Production-grade LangGraph Corrective RAG system for bilingual (Persian/English) automated customer support"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+authors = [
+    {name = "Ali Mirzaei", email = "alipmirzaei@gmail.com"},
+]
+keywords = ["rag", "langgraph", "corrective-rag", "chromadb", "bm25", "customer-support", "persian"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+
+dependencies = [
+    "langgraph>=0.2.60",
+    "langchain-core>=0.3.25",
+    "chromadb>=0.5.20",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.6.0",
+    "google-genai>=1.0.0",
+    "openai>=1.55.0",
+    "httpx>=0.27.2",
+    "numpy>=1.26.4",
+    "typer>=0.12.5",
+    "rich>=13.9.0",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.32.0",
+    "python-telegram-bot>=21.7",
+]
+
+[project.optional-dependencies]
+embeddings = [
+    "sentence-transformers>=3.0.0",
+]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "ruff>=0.8.0",
+    "mypy>=1.13.0",
+]
+
+[project.scripts]
+support-rag = "support_rag.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests", "evals"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B", "SIM"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = false
+warn_return_any = true
+warn_unused_configs = true
+ignore_missing_imports = true
+mypy_path = "src"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+asyncio_mode = "auto"

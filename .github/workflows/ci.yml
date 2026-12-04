@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality-and-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv and dependencies
+        run: |
+          pip install uv
+          uv venv .venv
+          uv pip install --python .venv/bin/python -e ".[dev]"
+
+      - name: Ruff format check
+        run: .venv/bin/ruff format --check src tests evals
+
+      - name: Ruff lint check
+        run: .venv/bin/ruff check src tests evals
+
+      - name: Mypy type check
+        run: .venv/bin/mypy src
+
+      - name: Pytest suite
+        run: .venv/bin/pytest -v
+
+      - name: Corrective RAG offline eval smoke test
+        run: .venv/bin/python -m evals.runner --provider mock
