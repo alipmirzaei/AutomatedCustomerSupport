@@ -31,6 +31,10 @@
 
 body {
   margin: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Vazirmatn", sans-serif;
   background: var(--bg);
   color: var(--ink);
@@ -49,15 +53,14 @@ body {
 .topbar {
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-  position: sticky;
-  top: 0;
+  flex-shrink: 0;
   z-index: 10;
 }
 
 .topbar-inner {
-  max-width: 1240px;
-  margin: 0 auto;
-  padding: 0.85rem 1.25rem;
+  width: 100%;
+  min-height: 52px;
+  padding: 0.45rem 1.25rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -103,8 +106,7 @@ body {
 }
 
 .tabs-bar {
-  max-width: 1240px;
-  margin: 0 auto;
+  width: 100%;
   padding: 0 1.25rem;
   display: flex;
   gap: 0.25rem;
@@ -117,7 +119,7 @@ body {
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--ink-muted);
-  padding: 0.65rem 0.9rem;
+  padding: 0.5rem 0.9rem;
   font: inherit;
   font-size: 0.88rem;
   font-weight: 550;
@@ -130,9 +132,36 @@ body {
 }
 
 .container {
-  max-width: 1240px;
-  margin: 1.25rem auto;
-  padding: 0 1.25rem 2rem;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 0.75rem 1.25rem 1rem;
+}
+
+.tab-panel:not([hidden]) {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+#panel-kb:not([hidden]),
+#panel-evals:not([hidden]) {
+  overflow-y: auto;
+}
+
+#panel-kb > .stack {
+  flex: 1;
+  min-height: 0;
+}
+
+#panel-kb > .stack > .card:first-child {
+  flex: 1;
+  min-height: 360px;
+  display: flex;
+  flex-direction: column;
 }
 
 .card {
@@ -157,16 +186,48 @@ body {
 }
 
 .studio-grid {
+  flex: 1;
+  height: 100%;
+  min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.95fr);
   gap: 1rem;
-  align-items: start;
+  align-items: stretch;
+}
+
+.chat-card,
+.inspector-card {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.inspector-card {
+  overflow-y: auto;
 }
 
 @media (max-width: 900px) {
+  body {
+    height: auto;
+    min-height: 100dvh;
+    overflow: auto;
+  }
+
   .studio-grid,
   .two-col {
     grid-template-columns: 1fr;
+    height: auto;
+  }
+
+  .chat-card,
+  .inspector-card {
+    height: auto;
+  }
+
+  .chat-log {
+    min-height: 320px;
+    max-height: 55vh;
   }
 }
 
@@ -211,11 +272,12 @@ body {
 }
 
 .chat-log {
+  flex: 1;
+  min-height: 0;
   border: 1px solid var(--border);
   background: var(--surface-alt);
   border-radius: 8px;
   padding: 0.85rem;
-  height: 390px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -376,8 +438,6 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
-  max-height: 220px;
-  overflow-y: auto;
 }
 
 .doc-item {
@@ -402,7 +462,9 @@ textarea {
 }
 
 .table-wrap {
-  overflow-x: auto;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
   margin-top: 0.75rem;
 }
 
