@@ -28,7 +28,7 @@ flowchart TD
 - **Stateful Corrective RAG (`src/support_rag/graph.py`)**: Intent triage, conversation-aware query rewriting, document relevance grading, bounded query-rewrite retry loop, and polite human escalation without hallucination—persisted per `thread_id` via LangGraph `MemorySaver`.
 - **Bilingual Hybrid Retrieval (`src/support_rag/retrieval.py`)**: Persian/English text normalization (`ي`/`ك` unification, digit normalization, ZWNJ handling), Okapi `BM25`, and dense `ChromaDB` retrieval fused with **Reciprocal Rank Fusion (RRF)**.
 - **Flexible Providers & Embeddings (`src/support_rag/config.py`, `llm.py`)**:
-  - LLMs: `gemini` (`gemini-3.5-flash` default), `openai_compatible` (GitHub Models / OpenRouter), `ollama`, and `mock` (offline deterministic testing).
+  - LLMs: `gemini` (`gemini-3.5-flash-lite` default), `openai_compatible` (GitHub Models / OpenRouter), `ollama`, and `mock` (offline deterministic testing).
   - Embeddings: `local_tfidf` (zero-download offline default), `sentence_transformers` (`paraphrase-multilingual-mpnet-base-v2`), `gemini` (`gemini-embedding-001`), and `openai_compatible`.
 - **PII-Safe Ingestion (`src/support_rag/ingestion.py`)**: Redacts emails, IPv4 addresses, Iranian phone numbers, and national IDs from `.jsonl`, `.json`, or raw `.txt` chat transcripts before chunking and indexing.
 - **Unified Interfaces**: Typer + Rich CLI (`support-rag`), FastAPI REST server, and `python-telegram-bot` adapter all share `SupportService`.

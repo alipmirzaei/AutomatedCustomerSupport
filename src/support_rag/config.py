@@ -30,7 +30,7 @@ class Settings(BaseSettings):
 
     # LLM Provider
     provider: ProviderType = Field(default="gemini")
-    model: str = Field(default="gemini-3.5-flash")
+    model: str = Field(default="gemini-3.5-flash-lite")
     temperature: float = Field(default=0.2, ge=0.0, le=2.0)
     max_tokens: int = Field(default=1024, ge=64, le=8192)
     request_timeout_s: float = Field(default=30.0, gt=0.0)
