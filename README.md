@@ -1,5 +1,8 @@
 # Automated Customer Support — LangGraph Corrective RAG
 
+[![CI](https://github.com/alipmirzaei/AutomatedCustomerSupport/actions/workflows/ci.yml/badge.svg)](https://github.com/alipmirzaei/AutomatedCustomerSupport/actions/workflows/ci.yml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
+
 A production-grade, bilingual (**Persian / English**) customer support system powered by a stateful **LangGraph Corrective RAG** workflow, **Hybrid Retrieval (BM25 + ChromaDB via Reciprocal Rank Fusion)**, and a unified `SupportService` serving **CLI**, **FastAPI**, and **Telegram**.
 
 ---
